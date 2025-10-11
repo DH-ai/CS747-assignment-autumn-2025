@@ -3,6 +3,7 @@ import tkinter as tk
 import random
 import sys
 
+# --- Global Variables ---
 all_suits = ['♥', '♦']
 deck = []
 agent_hand = []
@@ -15,6 +16,7 @@ special_seq = []
 CARD_WIDTH = 40
 CARD_HEIGHT = 60
 
+# --- Game Logic Functions (unchanged) ---
 def hand_sum():
     return sum(v for v, _ in agent_hand)
 
@@ -27,12 +29,13 @@ def final_score():
         total += bonus
     return total
 
+# --- GUI Functions ---
 def update_sums():
     agent_total = hand_sum()
     agent_sum_label.config(text=f"Agent's Sum: {agent_total}")
     max_sum_label.config(text=f"Max Sum: {max_sum}")
     special_seq_label.config(text=f"Special Sequence: {special_seq}")
-    if agent_total >= max_sum:
+    if agent_total > max_sum:
         stop_game(reason="Sum exceeded max!")
 
 def draw_card(canvas, x, y, card, idx=None):
@@ -72,6 +75,7 @@ def pull_card():
     if deck:
         selected_index = None
         selected_rect = None
+        random.shuffle(deck)
         card = deck.pop(0)
         agent_hand.append(card)
         update_display()
@@ -86,22 +90,23 @@ def select_card(i, rect):
 def swap_card():
     global selected_index
     if deck and agent_hand and selected_index is not None:
+        random.shuffle(deck)
         new_card = deck.pop(0)
         old_card = agent_hand[selected_index]
         agent_hand[selected_index] = new_card
         deck.append(old_card)
-        random.shuffle(deck)
         selected_index = None
         update_display()
     else:
         if args.policy is None:
             result_label.config(text="Select a card in your hand to swap!")
 
+# --- The stop_game function to show the centered message ---
 def stop_game(reason="Game stopped."):
     result_label.config(text="")
 
     score = final_score()
-    if hand_sum() >= max_sum:
+    if score == 0 and hand_sum() > max_sum:
         final_message = f"Busted!\nSum: {hand_sum()}\nFinal Score: 0"
     else:
         final_message = f"Game Over!\nFinal Score: {score}"
@@ -112,61 +117,51 @@ def stop_game(reason="Game stopped."):
     for child in button_frame.winfo_children():
         child.config(state="disabled")
 
+# --- GUI Setup ---
 def start_game_manual():
     global max_sum, special_seq, deck, agent_hand, bonus
     try:
-        # Clear any previous error messages
-        error_label.config(text="")
-
-        # --- Read and Validate Parameters ---
         max_sum = int(max_sum_entry.get())
-        if max_sum <= 0:
-            raise ValueError("Max Sum must be a positive number.")
-
         bonus = int(bonus_entry.get())
-        if bonus <= 0:
-            raise ValueError("Bonus must be a positive number.")
-
         seq_values = sorted([int(e.get()) for e in seq_frames])
-        if len(seq_values) != 3 or not (seq_values[1] == seq_values[0] + 1 and seq_values[2] == seq_values[1] + 1):
-            raise ValueError("Special Sequence must be 3 consecutive numbers.")
-        
-        # --- If validation passes, set up and start the game ---
         special_seq = seq_values
         deck = [(v, s) for s in all_suits for v in range(1, 14)]
         random.shuffle(deck)
         agent_hand = []
-        
         start_frame.pack_forget()
         main_frame.pack()
         update_display()
+    except Exception as e:
+        print(f"Error starting game: {e}")
 
-    except ValueError as e:
-        # Display the specific validation error in the GUI
-        error_label.config(text=f"Error: {e}")
-    except Exception:
-        # Catch other errors, like non-numeric input
-        error_label.config(text="Error: Please enter valid numbers in all fields.")
-
-# --- Action animation function ---
-def fade_out_animation(step=0):
+def fade_out_animation(step=0, on_finish=None):
+    """Recursively fades the label and calls on_finish when done."""
     fade_colors = ["#333333", "#555555", "#777777", "#999999", "#BBBBBB", "#DDDDDD", "#F0F0F0"]
+    
     if step < len(fade_colors):
         action_label.config(fg=fade_colors[step])
-        root.after(150, lambda: fade_out_animation(step + 1))
+        root.after(150, lambda: fade_out_animation(step + 1, on_finish))
     else:
         action_label.place_forget()
+        # --- Execute the callback function when the animation is complete ---
+        if on_finish:
+            on_finish()
 
-def show_action_on_gui(action_text):
+def show_action_on_gui(action_text, on_finish=None):
+    """Displays the action label and starts the fade-out with a completion callback."""
     action_label.config(text=action_text, fg="black")
     action_label.place(relx=0.5, rely=0.7, anchor="center")
-    fade_out_animation()
+    # Start the animation and pass the callback down
+    fade_out_animation(on_finish=on_finish)
 
-# --- Automated game ---
 def run_scripted_step(policy):
+    """
+    Determines the next action, shows the animation, and then executes the action
+    only after the animation is complete.
+    """
     global selected_index
 
-    if hand_sum() >= max_sum:
+    if hand_sum() > max_sum:
         return
 
     sorted_hand = sorted(agent_hand)
@@ -178,43 +173,46 @@ def run_scripted_step(policy):
         return
 
     action = int(action_str)
-    
+    def execute_action():
+        global selected_index
+        if action == 27:
+            stop_game("Action 'STOP' from file.")
+            return
+        elif action == 0:
+            pull_card()
+        else:
+            swap_idx = None
+            for i, (v, s) in enumerate(agent_hand):
+                card_as_int = v + (13 if s == '♦' else 0)
+                if card_as_int == action:
+                    swap_idx = i
+                    break
+            
+            if swap_idx is not None:
+                selected_index = swap_idx
+                swap_card()
+            else:
+                stop_game(f"Action card '{action}' not in hand.")
+                return
+        root.after(1500, lambda: run_scripted_step(policy))
+
     action_text = ""
     if action == 27:
         action_text = "STOP"
-        show_action_on_gui(action_text)
-        stop_game("Action 'STOP' from file.")
-        return
     elif action == 0:
         action_text = "PULL"
-        show_action_on_gui(action_text)
-        pull_card()
     else:
         val = (action - 1) % 13 + 1
         suit_char = '♦' if action > 13 else '♥'
         action_text = f"SWAP {val}{suit_char}"
-        show_action_on_gui(action_text)
-        
-        swap_idx = None
-        for i, (v, s) in enumerate(agent_hand):
-            card_as_int = v + (13 if s == '♦' else 0)
-            if card_as_int == action:
-                swap_idx = i
-                break
-        
-        if swap_idx is not None:
-            selected_index = swap_idx
-            swap_card()
-        else:
-            stop_game(f"Action card '{action}' not in hand.")
-            return
-
-    root.after(1500, lambda: run_scripted_step(policy))
+    
+    show_action_on_gui(action_text, on_finish=execute_action)
 
 # --- Main Application Setup ---
 root = tk.Tk()
 root.title("Card Game")
 
+# ... (start_frame setup is unchanged)
 start_frame = tk.Frame(root, padx=10, pady=10)
 tk.Label(start_frame, text="Max Sum:").grid(row=0, column=0)
 max_sum_entry = tk.Entry(start_frame, width=5)
@@ -228,12 +226,7 @@ seq_frame.grid(row=2, column=1)
 seq_frames = [tk.Entry(seq_frame, width=3) for _ in range(3)]
 for e in seq_frames: e.pack(side="left")
 tk.Button(start_frame, text="Start Game", command=start_game_manual).grid(row=3, columnspan=2, pady=5)
-# --- ADD THIS TO YOUR START FRAME SETUP ---
 
-# Create the label for displaying validation errors
-error_label = tk.Label(start_frame, text="", font=("Arial", 10, "italic"), fg="red")
-# Place it on the grid, likely in the next available row
-error_label.grid(row=4, column=0, columnspan=2, pady=5)
 main_frame = tk.Frame(root)
 tk.Label(main_frame, text="Deck", font=("Arial", 14)).pack()
 deck_canvas = tk.Canvas(main_frame, width=600, height=180, bg="lightgreen")
@@ -273,20 +266,9 @@ if __name__ == "__main__":
             with open(args.policy) as f:
                 lines = [line.strip() for line in f if line.strip()]
 
-            # --- Read parameters from the policy file ---
             max_sum = int(lines[0])
             bonus = int(lines[1])
             special_seq = sorted(list(map(int, lines[2].split())))
-
-            # --- Validation for policy file parameters ---
-            if max_sum <= 0:
-                raise ValueError("Limit (line 1) in policy file must be a positive integer.")
-            
-            if bonus <= 0:
-                raise ValueError("Bonus (line 2) in policy file must be a positive integer.")
-
-            if len(special_seq) != 3 or not (special_seq[1] == special_seq[0] + 1 and special_seq[2] == special_seq[1] + 1 and special_seq[2] <= 13):
-                raise ValueError("Special sequence (line 3) in policy file must be 3 consecutive numbers.")
 
             policy = {}
             for line in lines[3:-1]:
@@ -315,8 +297,7 @@ if __name__ == "__main__":
             root.after(1500, lambda: run_scripted_step(policy))
 
         except Exception as e:
-            # The new validation errors will be caught here
-            print(f"Error processing policy file: {e}")
+            print(f"Error processing file: {e}")
             sys.exit(1)
     else:
         start_frame.pack()

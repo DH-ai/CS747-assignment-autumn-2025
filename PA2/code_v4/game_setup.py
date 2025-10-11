@@ -40,8 +40,8 @@ def main():
     # --- Sanity checks ---
     if args.limit <= 0:
         parser.error("--limit must be a positive integer.")
-    if args.bonus <= 0:
-        parser.error("--bonus must be a positive integer.")
+    if args.bonus < 0:
+        parser.error("--bonus must be a non negative integer.")
     seq = sorted(args.sequence)
     if not (seq[1] == seq[0] + 1 and seq[2] == seq[1] + 1):
         parser.error(f"--sequence values must be consecutive. You provided: {args.sequence}")
