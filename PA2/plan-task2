@@ -1,0 +1,60 @@
+each legal hand as a state
+28 legal moves as actions
+rewards only wheb episoeds terminates
+
+states
+
+⟨c₁H,c₁D,…,c₁₃D⟩ - 26 bit vector where each entry is 0 ir 1  
+- probability of drwaing next cards depends on whihch cards remained which can be inffered from the hand vector and the fixed full deck
+- absorbing “bust” state and one absorbing “stop”
+
+
+actions
+0 = add
+1-13 = swap the corresponding card heart
+14-26 = swap the corresponding card diamond
+27 = stop
+as prescribed in the assignment
+- a swap action is legal only when the chosen card is in the hand; illegal swaps can be given a self loop with -inf reward or ommited so solver never chooses them
+
+
+transition function
+for add or a legal swap, enumerate all possible next cards that can be drawn from the remaining deck, and assign equal probability to each, which is (#copies remaining)/(26 - cards in hand)
+
+Add - next hand = current hand U drawn card
+Swap - next hand = (current hand \ {K}) U drawn card \->  set difference, 
+Stop - deterministic transition to absorbing stop state
+Bust - if the resulting hand value exceeds threshold, jump to the absorbing state instead of the normal successsor 
+
+
+reward function
+All intermediate rewards are 0 so that optimization is focused on the final reward
+Final reward is the hand value if the episode terminates in the stop state + bonus if the three-card sequence is a subset of the final hand
+At bust: reward is 0 irrespective of the hand value
+
+
+
+
+Encoder.py outline
+1. read limit, bonus, sequence from --game_config
+2. Enumerate every hand whose sum < Threshold ( ≈ 10 000 in the worst case; pruning early by sum keeps it tractable)
+3. Number the non-terminal hands 0…N-1, then add ids for Bust and Stop.
+4. For each state, output the lines transition s a s' r pin the exact planner format; remember to skip illegal swaps and to aggregate identical (s,a,s') pairs by adding probabilitie
+5. finish with end <idBust> mdtype episodic discount 1.0
+
+Decoder.py outline
+
+Basic mode  --value_policy=output of the planner --testcase=file of type form test in data/test/
+1. load the policy file intro a dictionary id -> action
+2. parch each hand instance in the testcase and hash the multiset the same way the encoder did, so its state id is recovered in O(1).
+3. Print the stored action for that id, one per line, defaulting to 27 if the id is the absorbing “stop” state.
+
+
+
+Automate mode
+1. re-create the same state hash table the encoder would build for the given game config
+2. load the optimal policy produced by planner once
+3. Iterate over every valid hand (sum < limit) in lexicographic suit-then-rank order, translate it to the state id and print the line<sorted_cards> -> <action>
+with cards written as 1H, …, 13D and spaces between them.
+
+Performance tips

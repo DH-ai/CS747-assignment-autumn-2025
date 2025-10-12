@@ -20,7 +20,3 @@ source $venv_name/bin/activate
 pip install -r requirements.txt
 
 echo "Virtual environment '$venv_name' created and libraries installed."
-
-
-
-
